@@ -22,6 +22,7 @@ Begin VB.UserControl ShutdownSelector
       Height          =   660
       Left            =   7635
       TabIndex        =   3
+      ToolTipText     =   "Log out the current user"
       Top             =   705
       Width           =   975
       _ExtentX        =   1720
@@ -33,6 +34,7 @@ Begin VB.UserControl ShutdownSelector
       Height          =   660
       Left            =   5460
       TabIndex        =   2
+      ToolTipText     =   "Pause everything and power off the computer"
       Top             =   705
       Width           =   1335
       _ExtentX        =   2355
@@ -44,6 +46,7 @@ Begin VB.UserControl ShutdownSelector
       Height          =   660
       Left            =   3135
       TabIndex        =   1
+      ToolTipText     =   "Shut down Windows and restart the computer"
       Top             =   660
       Width           =   975
       _ExtentX        =   1720
@@ -55,6 +58,7 @@ Begin VB.UserControl ShutdownSelector
       Height          =   660
       Left            =   420
       TabIndex        =   0
+      ToolTipText     =   "Shut down Windows and power off the computer"
       Top             =   645
       Visible         =   0   'False
       Width           =   1215

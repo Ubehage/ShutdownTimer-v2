@@ -204,16 +204,18 @@ Private Sub StartHover(Optional DoNotRefresh As Boolean = False)
   If m_Hovering = False Then
     m_Hovering = True
     SetScreenRect
+    If DoNotRefresh = False Then Refresh
   End If
-  If DoNotRefresh = False Then Refresh
   If m_IsCapturing = True Then Exit Sub
   Call SetCapture(UserControl.hWnd)
   m_IsCapturing = True
 End Sub
 
 Private Sub EndHover(Optional DoNotRefresh As Boolean = False)
-  If m_Hovering = True Then m_Hovering = False
-  If DoNotRefresh = False Then Refresh
+  If m_Hovering = True Then
+    m_Hovering = False
+    If DoNotRefresh = False Then Refresh
+  End If
   If m_IsCapturing = False Or m_MouseIsDown = True Then Exit Sub
   EndCapture
 End Sub
