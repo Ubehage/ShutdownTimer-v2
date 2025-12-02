@@ -99,7 +99,7 @@ Public Property Let Enabled(New_Enabled As Boolean)
   m_Enabled = New_Enabled
   UserControl.PropertyChanged PROPNAME_ENABLED
   If m_Enabled = False Then
-    EndHover
+    EndHover , True
     m_MouseIsDown = False
     m_KeyIsDown = False
     m_IsPressed = False
@@ -284,10 +284,14 @@ Private Function GetTextColor() As Long
   End If
 End Function
 
-Private Sub StartHover(Optional DoNotRefresh As Boolean = False)
+Private Sub StartHover(Optional DoNotRefresh As Boolean = False, Optional ForceRefresh As Boolean = False)
+  Dim r As Boolean
   If m_Hovering = False Then
     m_Hovering = True
-    If DoNotRefresh = False Then Refresh
+    If DoNotRefresh = False Then r = True
+  End If
+  If (r = True Or ForceRefresh = True) Then
+    Refresh
     SetScreenRect
   End If
   If m_IsCapturing = True Then Exit Sub
@@ -295,11 +299,13 @@ Private Sub StartHover(Optional DoNotRefresh As Boolean = False)
   m_IsCapturing = True
 End Sub
 
-Private Sub EndHover(Optional DoNotRefresh As Boolean = False)
+Private Sub EndHover(Optional DoNotRefresh As Boolean = False, Optional ForceRefresh As Boolean = False)
+  Dim r As Boolean
   If m_Hovering = True Then
     m_Hovering = False
-    If DoNotRefresh = False Then Refresh
+    If DoNotRefresh = False Then r = True
   End If
+  If (r = True Or ForceRefresh = True) Then Refresh
   If m_IsCapturing = False Or m_MouseIsDown = True Then Exit Sub
   EndCapture
 End Sub
@@ -367,7 +373,7 @@ Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Sing
   If Button = vbLeftButton Then
     m_MouseIsDown = True
     m_IsPressed = True
-    StartHover
+    StartHover , True
   End If
 End Sub
 

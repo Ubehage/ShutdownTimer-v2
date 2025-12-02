@@ -89,12 +89,13 @@ Public Property Let Enabled(New_Enabled As Boolean)
   m_Enabled = New_Enabled
   UserControl.PropertyChanged PROPNAME_ENABLED
   If m_Enabled = False Then
-    EndHover
+    EndHover , False
     m_MouseIsDown = False
     m_KeyIsDown = False
     m_IsPressed = False
+  Else
+    Refresh
   End If
-  Refresh
 End Property
 Public Property Let AutoSize(New_AutoSize As Boolean)
   If m_AutoSize = New_AutoSize Then Exit Property
@@ -230,22 +231,28 @@ Private Sub SetScreenRect()
   End With
 End Sub
 
-Private Sub StartHover(Optional DoNotRefresh As Boolean = False)
+Private Sub StartHover(Optional DoNotRefresh As Boolean = False, Optional ForceRefresh As Boolean = False)
+  Dim r As Boolean
   If m_Hovering = False Then
     m_Hovering = True
+    If DoNotRefresh = False Then r = True
+  End If
+  If (r = True Or ForceRefresh = True) Then
     SetScreenRect
-    If DoNotRefresh = False Then Refresh
+    Refresh
   End If
   If m_IsCapturing = True Then Exit Sub
   Call SetCapture(UserControl.hWnd)
   m_IsCapturing = True
 End Sub
 
-Private Sub EndHover(Optional DoNotRefresh As Boolean = False)
+Private Sub EndHover(Optional DoNotRefresh As Boolean = False, Optional ForceRefresh As Boolean = False)
+  Dim r As Boolean
   If m_Hovering = True Then
     m_Hovering = False
-    If DoNotRefresh = False Then Refresh
+    If DoNotRefresh = False Then r = True
   End If
+  If (r = True Or ForceRefresh = True) Then Refresh
   If m_IsCapturing = False Or m_MouseIsDown = True Then Exit Sub
   EndCapture
 End Sub
@@ -332,7 +339,7 @@ Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Sing
     m_MouseIsDown = True
     m_IsPressed = True
     If m_Value = False Then m_PreviewSelect = True
-    StartHover
+    StartHover , True
   End If
 End Sub
 
