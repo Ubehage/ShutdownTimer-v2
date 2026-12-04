@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl DelaySelector 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H00202020&
    ClientHeight    =   3540
    ClientLeft      =   0
@@ -33,7 +33,7 @@ Begin VB.UserControl DelaySelector
       Height          =   315
       Index           =   2
       Left            =   5130
-      TabIndex        =   5
+      TabIndex        =   2
       Top             =   1110
       Width           =   510
    End
@@ -52,7 +52,7 @@ Begin VB.UserControl DelaySelector
       Height          =   315
       Index           =   1
       Left            =   3255
-      TabIndex        =   4
+      TabIndex        =   1
       Top             =   1065
       Width           =   510
    End
@@ -71,69 +71,9 @@ Begin VB.UserControl DelaySelector
       Height          =   315
       Index           =   0
       Left            =   1110
-      TabIndex        =   3
-      Top             =   1065
-      Width           =   510
-   End
-   Begin VB.Label lblSeconds 
-      AutoSize        =   -1  'True
-      BackStyle       =   0  'Transparent
-      Caption         =   "Seconds:"
-      BeginProperty Font 
-         Name            =   "Consolas"
-         Size            =   9
-         Charset         =   0
-         Weight          =   700
-         Underline       =   0   'False
-         Italic          =   0   'False
-         Strikethrough   =   0   'False
-      EndProperty
-      ForeColor       =   &H00E0E0E0&
-      Height          =   210
-      Left            =   4245
-      TabIndex        =   2
-      Top             =   1095
-      Width           =   840
-   End
-   Begin VB.Label lblMinutes 
-      AutoSize        =   -1  'True
-      BackStyle       =   0  'Transparent
-      Caption         =   "Minutes:"
-      BeginProperty Font 
-         Name            =   "Consolas"
-         Size            =   9
-         Charset         =   0
-         Weight          =   700
-         Underline       =   0   'False
-         Italic          =   0   'False
-         Strikethrough   =   0   'False
-      EndProperty
-      ForeColor       =   &H00E0E0E0&
-      Height          =   210
-      Left            =   2235
-      TabIndex        =   1
-      Top             =   1065
-      Width           =   840
-   End
-   Begin VB.Label lblHours 
-      AutoSize        =   -1  'True
-      BackStyle       =   0  'Transparent
-      Caption         =   "Hours:"
-      BeginProperty Font 
-         Name            =   "Consolas"
-         Size            =   9
-         Charset         =   0
-         Weight          =   700
-         Underline       =   0   'False
-         Italic          =   0   'False
-         Strikethrough   =   0   'False
-      EndProperty
-      ForeColor       =   &H00E0E0E0&
-      Height          =   210
-      Left            =   360
       TabIndex        =   0
       Top             =   1065
-      Width           =   630
+      Width           =   510
    End
 End
 Attribute VB_Name = "DelaySelector"
@@ -150,6 +90,11 @@ Private Const BUTTON_MIN_WIDTH = 1215
 
 Dim m_Enabled As Boolean
 Dim m_Title As String
+
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
+Dim lblHours As DRAW_LABEL  'The texts in front of the three text boxes.
+Dim lblMinutes As DRAW_LABEL
+Dim lblSeconds As DRAW_LABEL
 
 Dim BorderRect As RECT
 
@@ -219,12 +164,17 @@ Public Property Let TotalSeconds(New_TotalSeconds As Long)
 End Property
 
 Public Sub Refresh(Optional FullRefresh As Boolean = False)
-  UserControl.Cls
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
+  DrawClear m_Buffer, UserControl.BackColor
   If FullRefresh = True Then SetBorderRect
   If FullRefresh = True Then AlignControlsTop
   DrawBorder
   DrawTitle
   Call CheckWindowSize
+  DrawLabel m_Buffer, lblHours
+  DrawLabel m_Buffer, lblMinutes
+  DrawLabel m_Buffer, lblSeconds
+  DrawPresent m_Buffer
   RefreshObjects
 End Sub
 
@@ -288,16 +238,14 @@ Private Sub DrawBorder()
   cY = (Screen.TwipsPerPixelY * 10)
   cX2 = (UserControl.ScaleWidth - Screen.TwipsPerPixelX)
   cY2 = (UserControl.ScaleHeight - Screen.TwipsPerPixelY)
-  UserControl.Line (cX, cY)-(cX2, cY2), COLOR_OUTLINE, B
-  UserControl.Line ((cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY))-((cX2 - Screen.TwipsPerPixelX), (cY2 - Screen.TwipsPerPixelY)), COLOR_OUTLINE, B
+  DrawFrame m_Buffer, cX, cY, cX2, cY2, COLOR_OUTLINE
+  DrawFrame m_Buffer, (cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY), (cX2 - Screen.TwipsPerPixelX), (cY2 - Screen.TwipsPerPixelY), COLOR_OUTLINE
 End Sub
 
 Private Sub DrawTitle(Optional DoNotMove As Boolean = False)
-  UserControl.CurrentX = (Screen.TwipsPerPixelX * 10)
-  UserControl.CurrentY = 15
-  UserControl.ForeColor = COLOR_TEXT
-  UserControl.Print m_Title
-  If DoNotMove = False Then txtVal(0).Top = (UserControl.CurrentY + (Screen.TwipsPerPixelY * 7))
+  DrawText m_Buffer, (Screen.TwipsPerPixelX * 10), 15, m_Title, UserControl.Font, COLOR_TEXT
+  'The line below the title, where VB's Print left CurrentY.
+  If DoNotMove = False Then txtVal(0).Top = ((15 + DrawTextHeight(UserControl.Font)) + (Screen.TwipsPerPixelY * 7))
 End Sub
 
 Private Sub SetEnabled()
@@ -366,7 +314,14 @@ Private Sub txtVal_KeyPress(Index As Integer, KeyAscii As Integer)
 End Sub
 
 Private Sub UserControl_Initialize()
+  DrawLabelInit lblHours, "Consolas", 9, True, &HE0E0E0, "Hours:"
+  DrawLabelInit lblMinutes, "Consolas", 9, True, &HE0E0E0, "Minutes:"
+  DrawLabelInit lblSeconds, "Consolas", 9, True, &HE0E0E0, "Seconds:"
   SetEnabled
+End Sub
+
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh
 End Sub
 
 Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
@@ -379,6 +334,10 @@ Private Sub UserControl_Resize()
   DontResize = True
   If CheckWindowSize = True Then Refresh True
   DontResize = False
+End Sub
+
+Private Sub UserControl_Terminate()
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_WriteProperties(PropBag As PropertyBag)

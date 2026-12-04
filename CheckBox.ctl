@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl CheckBox 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H00202020&
    ClientHeight    =   3600
    ClientLeft      =   0
@@ -26,6 +26,8 @@ Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 Option Explicit
 
+Implements IMouseClient
+
 Private Const PROPNAME_VALUE As String = "Value"
 Private Const PROPNAME_CAPTION As String = "Caption"
 Private Const PROPNAME_ENABLED As String = "Enabled"
@@ -43,6 +45,9 @@ Dim m_IsPressed As Boolean
 Dim m_MouseIsDown As Boolean
 Dim m_KeyIsDown As Boolean
 Dim m_HasFocus As Boolean
+Dim m_MouseModule As Boolean 'modMouse handles the mouse (False in the IDE: the UserControl_Mouse* code below does).
+
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
 
 Dim BoxRect As RECT
 Dim TextRect As RECT
@@ -86,24 +91,21 @@ Public Property Let Enabled(New_Enabled As Boolean)
 End Property
 
 Public Sub Refresh(Optional FullRedraw As Boolean = False)
-  UserControl.Cls
   If FullRedraw = True Then Call CheckWindowSize
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
+  DrawClear m_Buffer, UserControl.BackColor
   DrawBox
   DrawTitle
+  DrawPresent m_Buffer
 End Sub
 
 Private Sub DrawTitle()
-  With TextRect
-    UserControl.CurrentX = .Left
-    UserControl.CurrentY = .Top
-  End With
-  UserControl.ForeColor = GetTextColor()
-  UserControl.Print m_Caption
+  DrawText m_Buffer, TextRect.Left, TextRect.Top, m_Caption, UserControl.Font, GetTextColor()
 End Sub
 
 Private Sub DrawBox()
   With BoxRect
-    UserControl.Line (.Left, .Top)-((.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY)), GetBoxBackColor(), BF
+    DrawFill m_Buffer, .Left, .Top, (.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY), GetBoxBackColor()
   End With
   DrawBoxBorder
   If m_Value = vbChecked Then DrawBoxChecked
@@ -113,14 +115,14 @@ Private Sub DrawBoxBorder()
   Dim c As Long
   c = GetBoxBorderColor()
   With BoxRect
-    UserControl.Line (.Left, .Top)-((.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY)), c, B
-    UserControl.Line ((.Left + Screen.TwipsPerPixelX), (.Top + Screen.TwipsPerPixelY))-((.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2))), c, B
+    DrawFrame m_Buffer, .Left, .Top, (.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY), c
+    DrawFrame m_Buffer, (.Left + Screen.TwipsPerPixelX), (.Top + Screen.TwipsPerPixelY), (.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2)), c
   End With
 End Sub
 
 Private Sub DrawBoxChecked()
   With BoxRect
-    UserControl.Line ((.Left + (Screen.TwipsPerPixelX * 3)), (.Top + (Screen.TwipsPerPixelY * 3)))-((.Right - (Screen.TwipsPerPixelX * 4)), (.Bottom - (Screen.TwipsPerPixelY * 4))), GetBoxCheckColor(), BF
+    DrawFill m_Buffer, (.Left + (Screen.TwipsPerPixelX * 3)), (.Top + (Screen.TwipsPerPixelY * 3)), (.Right - (Screen.TwipsPerPixelX * 4)), (.Bottom - (Screen.TwipsPerPixelY * 4)), GetBoxCheckColor()
   End With
 End Sub
 
@@ -268,7 +270,54 @@ Private Sub UserControl_InitProperties()
   m_Enabled = True
 End Sub
 
+'--- Mouse through modMouse ---
+
+Private Sub IMouseClient_MouseEnter()
+  If m_Enabled = False Then Exit Sub
+  m_Hovering = True
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseExit()
+  If m_Hovering = False Then Exit Sub
+  m_Hovering = False
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseMove(ByVal X As Long, ByVal Y As Long)
+End Sub
+
+Private Sub IMouseClient_MouseDown(ByVal MouseButton As MouseClientButton, ByVal X As Long, ByVal Y As Long)
+  If m_Enabled = False Then Exit Sub
+  If (MouseButton <> mcbLeft Or m_MouseIsDown = True) Then Exit Sub
+  m_MouseIsDown = True
+  m_IsPressed = True
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseUp(ByVal MouseButton As MouseClientButton, ByVal X As Long, ByVal Y As Long)
+  If (MouseButton <> mcbLeft Or m_MouseIsDown = False) Then Exit Sub
+  m_MouseIsDown = False
+  m_IsPressed = False
+  Refresh
+End Sub
+
+Private Sub IMouseClient_Click()
+  If m_Enabled = False Then Exit Sub
+  DoTheClick
+  Refresh
+End Sub
+
+Private Sub RegisterMouse()
+  If m_MouseModule = True Then Exit Sub
+  If UserControl.Ambient.UserMode = False Then Exit Sub
+  m_MouseModule = MouseRegister(UserControl.hWnd, Me)
+End Sub
+
+'--- Own mouse handling, used when modMouse is not available (IDE) ---
+
 Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   If (Button = vbLeftButton And m_MouseIsDown = False) Then
     m_MouseIsDown = True
@@ -278,6 +327,7 @@ Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Sing
 End Sub
 
 Private Sub UserControl_MouseMove(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   StartHover
   If m_IsCapturing = False Then Exit Sub
@@ -285,6 +335,7 @@ Private Sub UserControl_MouseMove(Button As Integer, Shift As Integer, X As Sing
 End Sub
 
 Private Sub UserControl_MouseUp(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   Dim HadCapture As Boolean
   If (Button = vbLeftButton And m_MouseIsDown = True) Then
@@ -304,6 +355,16 @@ Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
   m_Caption = PropBag.ReadProperty(PROPNAME_CAPTION, "CheckBox")
   m_Value = PropBag.ReadProperty(PROPNAME_VALUE, vbUnchecked)
   m_Enabled = PropBag.ReadProperty(PROPNAME_ENABLED, True)
+  RegisterMouse
+End Sub
+
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh
+End Sub
+
+Private Sub UserControl_Terminate()
+  If m_MouseModule = True Then MouseUnregister UserControl.hWnd
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_Resize()

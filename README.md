@@ -1,4 +1,4 @@
-# ShutdownTimer v2
+# ShutdownTimer v2 (1.1.0)
 
 A simple, lightweight, and **100% portable** shutdown timer for Windows.  
 Schedule your PC to shut down, restart, hibernate, or log out after a custom delay.
@@ -63,6 +63,14 @@ Schedule your PC to shut down, restart, hibernate, or log out after a custom del
 - **Force closing apps may result in loss of unsaved work.** Use this option with caution.
 - The program cannot detect if Windows updates are pending, but will instruct Windows to install them if selected.
 - Works on Windows 2000, XP, Vista, 7, 8, 8.1, 10, and 11.
+
+---
+
+## Recent changes
+
+(1.1.0):
+- All controls now draw with the Windows GDI on an off-screen bitmap instead of VB's drawing methods. The window looks the same.
+- Mouse handling moved to a central module: a double-click on the Start button or a check box now counts as two clicks (the second one was lost), and a control no longer stays highlighted when another window opens over it.
 
 ---
 

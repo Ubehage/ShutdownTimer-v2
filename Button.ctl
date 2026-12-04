@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl Button 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H002A2A2A&
    ClientHeight    =   3600
    ClientLeft      =   0
@@ -16,6 +16,8 @@ Attribute VB_Creatable = True
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 Option Explicit
+
+Implements IMouseClient
 
 Public Enum Button_Style
   bsNormalDark = &H0
@@ -52,6 +54,9 @@ Dim m_Hovering As Boolean
 Dim m_IsPressed As Boolean
 Dim m_MouseIsDown As Boolean
 Dim m_KeyIsDown As Boolean
+Dim m_MouseModule As Boolean 'modMouse handles the mouse (False in the IDE: the UserControl_Mouse* code below does).
+
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
 
 Dim ButtonRect As RECT
 Dim TextPos As POINTAPI
@@ -171,31 +176,30 @@ End Property
 
 Public Sub Refresh(Optional FullRedraw As Boolean = False)
   If FullRedraw Then SetTextPosition
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
   ClearBackground
   DrawTitle
   DrawBorder
+  DrawPresent m_Buffer
 End Sub
 
 Private Sub ClearBackground()
   With ButtonRect
-    UserControl.Line (.Left, .Top)-(.Right, .Bottom), GetBackColor, BF
+    DrawFill m_Buffer, .Left, .Top, .Right, .Bottom, GetBackColor
   End With
 End Sub
 
 Private Sub DrawTitle()
-  UserControl.CurrentX = TextPos.X
-  UserControl.CurrentY = TextPos.Y
-  UserControl.ForeColor = GetTextColor
-  UserControl.Print m_Caption
+  DrawText m_Buffer, TextPos.X, TextPos.Y, m_Caption, UserControl.Font, GetTextColor
 End Sub
 
 Private Sub DrawBorder()
   Dim bColor As Long
   With ButtonRect
-    UserControl.Line (.Left, .Top)-(.Right, .Bottom), COLOR_OUTLINE, B
+    DrawFrame m_Buffer, .Left, .Top, .Right, .Bottom, COLOR_OUTLINE
     bColor = GetBackColor()
-    UserControl.Line ((.Left + Screen.TwipsPerPixelX), (.Top + Screen.TwipsPerPixelY))-((.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY)), bColor, B
-    UserControl.Line ((.Left + (Screen.TwipsPerPixelX * 2)), (.Top + (Screen.TwipsPerPixelY * 2)))-((.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2))), bColor, B
+    DrawFrame m_Buffer, (.Left + Screen.TwipsPerPixelX), (.Top + Screen.TwipsPerPixelY), (.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY), bColor
+    DrawFrame m_Buffer, (.Left + (Screen.TwipsPerPixelX * 2)), (.Top + (Screen.TwipsPerPixelY * 2)), (.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2)), bColor
   End With
 End Sub
 
@@ -368,7 +372,52 @@ Private Sub UserControl_KeyUp(KeyCode As Integer, Shift As Integer)
   End If
 End Sub
 
+'--- Mouse through modMouse ---
+
+Private Sub IMouseClient_MouseEnter()
+  If m_Enabled = False Then Exit Sub
+  m_Hovering = True
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseExit()
+  If m_Hovering = False Then Exit Sub
+  m_Hovering = False
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseMove(ByVal X As Long, ByVal Y As Long)
+End Sub
+
+Private Sub IMouseClient_MouseDown(ByVal MouseButton As MouseClientButton, ByVal X As Long, ByVal Y As Long)
+  If m_Enabled = False Then Exit Sub
+  If MouseButton <> mcbLeft Then Exit Sub
+  m_MouseIsDown = True
+  m_IsPressed = True
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseUp(ByVal MouseButton As MouseClientButton, ByVal X As Long, ByVal Y As Long)
+  If (MouseButton <> mcbLeft Or m_MouseIsDown = False) Then Exit Sub
+  m_MouseIsDown = False
+  m_IsPressed = False
+  Refresh
+End Sub
+
+Private Sub IMouseClient_Click()
+  If m_Enabled Then RaiseEvent Click
+End Sub
+
+Private Sub RegisterMouse()
+  If m_MouseModule = True Then Exit Sub
+  If UserControl.Ambient.UserMode = False Then Exit Sub
+  m_MouseModule = MouseRegister(UserControl.hWnd, Me)
+End Sub
+
+'--- Own mouse handling, used when modMouse is not available (IDE) ---
+
 Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   If Button = vbLeftButton Then
     m_MouseIsDown = True
@@ -378,6 +427,7 @@ Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Sing
 End Sub
 
 Private Sub UserControl_MouseMove(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   StartHover
   If m_IsCapturing = False Then Exit Sub
@@ -385,6 +435,7 @@ Private Sub UserControl_MouseMove(Button As Integer, Shift As Integer, X As Sing
 End Sub
 
 Private Sub UserControl_MouseUp(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   Dim HadCapture As Boolean
   If (Button = vbLeftButton And m_MouseIsDown = True) Then
@@ -413,6 +464,16 @@ Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
   m_ButtonStyle = PropBag.ReadProperty(PROPNAME_BUTTONSTYLE, Button_Style.bsNormalDark)
   SetButtonStyle
   Set UserControl.Font = PropBag.ReadProperty(PROPNAME_FONT, UserControl.Ambient.Font)
+  RegisterMouse
+End Sub
+
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh True
+End Sub
+
+Private Sub UserControl_Terminate()
+  If m_MouseModule = True Then MouseUnregister UserControl.hWnd
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_Resize()

@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl ShutdownSelector 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H00202020&
    ClientHeight    =   4260
    ClientLeft      =   0
@@ -94,6 +94,8 @@ Dim m_AllowLogout As Boolean
 Dim m_AllowHibernate As Boolean
 Dim m_Title As String
 
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
+
 Dim WindowRect As RECT
 Dim ButtonsRect As RECT
 
@@ -178,14 +180,16 @@ Public Property Let Title(New_Title As String)
 End Property
 
 Public Sub Refresh(Optional FullRefresh As Boolean = False)
-  UserControl.Cls
   If (ButtonsChanged = True Or FullRefresh = True) Then
     MoveShutdownButtons
     ButtonsChanged = False
   End If
-  RefreshButtons
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
+  DrawClear m_Buffer, UserControl.BackColor
   DrawBorder
   DrawTitle
+  DrawPresent m_Buffer
+  RefreshButtons
 End Sub
 
 Private Sub RefreshButtons()
@@ -201,8 +205,8 @@ Private Sub DrawBorder()
   cY = (Screen.TwipsPerPixelY * 10)
   cX2 = (UserControl.ScaleWidth - Screen.TwipsPerPixelX)
   cY2 = (UserControl.ScaleHeight - Screen.TwipsPerPixelY)
-  UserControl.Line (cX, cY)-(cX2, cY2), COLOR_OUTLINE, B
-  UserControl.Line ((cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY))-((cX2 - Screen.TwipsPerPixelX), (cY2 - Screen.TwipsPerPixelY)), COLOR_OUTLINE, B
+  DrawFrame m_Buffer, cX, cY, cX2, cY2, COLOR_OUTLINE
+  DrawFrame m_Buffer, (cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY), (cX2 - Screen.TwipsPerPixelX), (cY2 - Screen.TwipsPerPixelY), COLOR_OUTLINE
   With WindowRect
     .Left = cX
     .Top = cY
@@ -210,11 +214,9 @@ Private Sub DrawBorder()
 End Sub
 
 Private Sub DrawTitle()
-  UserControl.CurrentX = (Screen.TwipsPerPixelX * 10)
-  UserControl.CurrentY = 15
-  UserControl.ForeColor = COLOR_TEXT
-  UserControl.Print m_Title
-  ButtonsRect.Top = (UserControl.CurrentY + (Screen.TwipsPerPixelY * 7))
+  DrawText m_Buffer, (Screen.TwipsPerPixelX * 10), 15, m_Title, UserControl.Font, COLOR_TEXT
+  'The line below the title, where VB's Print left CurrentY.
+  ButtonsRect.Top = ((15 + DrawTextHeight(UserControl.Font)) + (Screen.TwipsPerPixelY * 7))
 End Sub
 
 Private Sub MoveShutdownButtons()
@@ -382,8 +384,16 @@ Private Sub UserControl_Resize()
   If CheckWindowSize() = True Then SetWindowRect: Refresh True
 End Sub
 
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh
+End Sub
+
 Private Sub UserControl_Show()
   Refresh True
+End Sub
+
+Private Sub UserControl_Terminate()
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_WriteProperties(PropBag As PropertyBag)

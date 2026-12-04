@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl FloodBar 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H00202020&
    ClientHeight    =   3600
    ClientLeft      =   0
@@ -26,6 +26,8 @@ Private Const FLOOD_HEIGHT As Long = 15
 Dim m_Min As Long
 Dim m_Max As Long
 Dim m_Value As Long
+
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
 
 Dim WindowRect As RECT
 Dim FloodRect As RECT
@@ -65,15 +67,17 @@ Public Property Let Value(New_Value As Long)
 End Property
 
 Public Sub Refresh(Optional FullRedraw As Boolean = False)
-  If FullRedraw = True Then UserControl.Cls
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
+  If FullRedraw = True Then DrawClear m_Buffer, UserControl.BackColor
   DrawFlood
   DrawBorder
+  DrawPresent m_Buffer
 End Sub
 
 Private Sub DrawBorder()
   With WindowRect
-    UserControl.Line ((.Left + (Screen.TwipsPerPixelX * 2)), (.Top + (Screen.TwipsPerPixelY * 2)))-((.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2))), COLOR_OUTLINE, B
-    UserControl.Line ((.Left + (Screen.TwipsPerPixelX * 3)), (.Top + (Screen.TwipsPerPixelY * 3)))-((.Right - (Screen.TwipsPerPixelX * 3)), (.Bottom - (Screen.TwipsPerPixelY * 3))), COLOR_OUTLINE, B
+    DrawFrame m_Buffer, (.Left + (Screen.TwipsPerPixelX * 2)), (.Top + (Screen.TwipsPerPixelY * 2)), (.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2)), COLOR_OUTLINE
+    DrawFrame m_Buffer, (.Left + (Screen.TwipsPerPixelX * 3)), (.Top + (Screen.TwipsPerPixelY * 3)), (.Right - (Screen.TwipsPerPixelX * 3)), (.Bottom - (Screen.TwipsPerPixelY * 3)), COLOR_OUTLINE
   End With
 End Sub
 
@@ -81,9 +85,9 @@ Private Sub DrawFlood()
   Dim w As Long
   With FloodRect
     w = GetFloodWidth()
-    If w > 0 Then UserControl.Line (.Left, .Top)-((.Left + w), .Bottom), GetBarColor(w), BF
-    If w < (.Right - .Left) Then UserControl.Line ((.Left + w), .Top)-(.Right, .Bottom), COLOR_CONTROLS, BF
-    UserControl.Line (.Left, .Top)-(.Right, .Bottom), COLOR_OUTLINE_LIGHT, B
+    If w > 0 Then DrawFill m_Buffer, .Left, .Top, (.Left + w), .Bottom, GetBarColor(w)
+    If w < (.Right - .Left) Then DrawFill m_Buffer, (.Left + w), .Top, .Right, .Bottom, COLOR_CONTROLS
+    DrawFrame m_Buffer, .Left, .Top, .Right, .Bottom, COLOR_OUTLINE_LIGHT
   End With
 End Sub
 
@@ -149,9 +153,17 @@ Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
   m_Value = PropBag.ReadProperty(PROPNAME_VALUE, 0)
 End Sub
 
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh True
+End Sub
+
 Private Sub UserControl_Resize()
   SetRects
   Refresh True
+End Sub
+
+Private Sub UserControl_Terminate()
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_WriteProperties(PropBag As PropertyBag)

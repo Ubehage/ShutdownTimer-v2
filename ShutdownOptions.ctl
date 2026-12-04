@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl ShutdownOptions 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H00202020&
    ClientHeight    =   7485
    ClientLeft      =   0
@@ -48,26 +48,6 @@ Begin VB.UserControl ShutdownOptions
       _ExtentY        =   529
       Caption         =   "Force running apps to close immediately"
    End
-   Begin VB.Label lblWarning 
-      AutoSize        =   -1  'True
-      BackStyle       =   0  'Transparent
-      Caption         =   "(Unsaved work will be lost)"
-      BeginProperty Font 
-         Name            =   "Consolas"
-         Size            =   9
-         Charset         =   0
-         Weight          =   400
-         Underline       =   0   'False
-         Italic          =   0   'False
-         Strikethrough   =   0   'False
-      EndProperty
-      ForeColor       =   &H00E0E0E0&
-      Height          =   210
-      Left            =   1665
-      TabIndex        =   3
-      Top             =   1515
-      Width           =   2835
-   End
 End
 Attribute VB_Name = "ShutdownOptions"
 Attribute VB_GlobalNameSpace = False
@@ -84,6 +64,9 @@ Private Const LABELCAPTION_NOUPDATES = "There are no pending updates"
 
 Dim m_Title As String
 Dim m_Enabled As Boolean
+
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
+Dim lblWarning As DRAW_LABEL 'The warning under "Force running apps to close".
 
 Dim BoxTop As Long
 
@@ -149,10 +132,13 @@ Public Property Let OnTopEnabled(New_OnTopEnabled As Boolean)
 End Property
 
 Public Sub Refresh(Optional RedrawAll As Boolean = False)
-  UserControl.Cls
   If RedrawAll = True Then Call CheckWindowSize
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
+  DrawClear m_Buffer, UserControl.BackColor
   DrawBorder
   DrawTitle
+  DrawLabel m_Buffer, lblWarning
+  DrawPresent m_Buffer
   RefreshObjects
 End Sub
 
@@ -168,17 +154,15 @@ Private Sub DrawBorder()
   With WindowRect
     cX = .Left
     cY = (.Top + (Screen.TwipsPerPixelY * 10))
-    UserControl.Line (cX, cY)-((.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY)), COLOR_OUTLINE, B
-    UserControl.Line ((cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY))-((.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2))), COLOR_OUTLINE, B
+    DrawFrame m_Buffer, cX, cY, (.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY), COLOR_OUTLINE
+    DrawFrame m_Buffer, (cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY), (.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2)), COLOR_OUTLINE
   End With
 End Sub
 
 Private Sub DrawTitle()
-  UserControl.CurrentX = (Screen.TwipsPerPixelX * 10)
-  UserControl.CurrentY = Screen.TwipsPerPixelY
-  UserControl.ForeColor = COLOR_TEXT
-  UserControl.Print m_Title
-  BoxTop = (UserControl.CurrentY + (Screen.TwipsPerPixelY * 7))
+  DrawText m_Buffer, (Screen.TwipsPerPixelX * 10), Screen.TwipsPerPixelY, m_Title, UserControl.Font, COLOR_TEXT
+  'The line below the title, where VB's Print left CurrentY.
+  BoxTop = ((Screen.TwipsPerPixelY + DrawTextHeight(UserControl.Font)) + (Screen.TwipsPerPixelY * 7))
 End Sub
 
 Private Sub SetWindowRect()
@@ -196,7 +180,8 @@ Private Sub MoveObjects()
   Dim t As Long
   If BoxTop = 0 Then t = (WindowRect.Top + (Screen.TwipsPerPixelY * 15)) Else t = BoxTop
   chkForce.Move (WindowRect.Left + (Screen.TwipsPerPixelX * 5)), t
-  lblWarning.Move ((chkForce.Left + chkForce.Height) + (Screen.TwipsPerPixelX * 3)), ((chkForce.Top + chkForce.Height) + (Screen.TwipsPerPixelY * 2))
+  lblWarning.Left = ((chkForce.Left + chkForce.Height) + (Screen.TwipsPerPixelX * 3))
+  lblWarning.Top = ((chkForce.Top + chkForce.Height) + (Screen.TwipsPerPixelY * 2))
   chkUpdate.Move chkForce.Left, ((lblWarning.Top + lblWarning.Height) + (Screen.TwipsPerPixelY * 5))
   chkOnTop.Move chkUpdate.Left, ((chkUpdate.Top + chkUpdate.Height) + (Screen.TwipsPerPixelY * 5))
 End Sub
@@ -234,6 +219,14 @@ Private Sub chkUpdate_Click()
   RaiseEvent InstallUpdatesClick
 End Sub
 
+Private Sub UserControl_Initialize()
+  DrawLabelInit lblWarning, "Consolas", 9, False, &HE0E0E0, "(Unsaved work will be lost)"
+End Sub
+
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh
+End Sub
+
 Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
   m_Title = PropBag.ReadProperty(PROPNAME_TITLE, "Title")
   m_Enabled = PropBag.ReadProperty(PROPNAME_ENABLED, True)
@@ -241,6 +234,10 @@ End Sub
 
 Private Sub UserControl_Resize()
   If CheckWindowSize() = True Then Refresh True
+End Sub
+
+Private Sub UserControl_Terminate()
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_WriteProperties(PropBag As PropertyBag)

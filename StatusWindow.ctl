@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl StatusWindow 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    BackColor       =   &H00202020&
    ClientHeight    =   3600
    ClientLeft      =   0
@@ -18,26 +18,6 @@ Begin VB.UserControl StatusWindow
    EndProperty
    ScaleHeight     =   3600
    ScaleWidth      =   4800
-   Begin VB.Label lStatus 
-      AutoSize        =   -1  'True
-      BackStyle       =   0  'Transparent
-      Caption         =   "Label1"
-      BeginProperty Font 
-         Name            =   "Consolas"
-         Size            =   21.75
-         Charset         =   0
-         Weight          =   700
-         Underline       =   0   'False
-         Italic          =   0   'False
-         Strikethrough   =   0   'False
-      EndProperty
-      ForeColor       =   &H00E0E0E0&
-      Height          =   510
-      Left            =   825
-      TabIndex        =   0
-      Top             =   930
-      Width           =   1440
-   End
 End
 Attribute VB_Name = "StatusWindow"
 Attribute VB_GlobalNameSpace = False
@@ -56,6 +36,9 @@ Dim m_Caption As String
 Dim m_Hours As Long
 Dim m_Minutes As Long
 Dim m_Seconds As Long
+
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
+Dim lStatus As DRAW_LABEL   'The remaining time.
 
 Dim WindowRect As RECT
 
@@ -104,11 +87,19 @@ Public Property Let Seconds(New_Seconds As Long)
 End Property
 
 Public Sub Refresh(Optional FullRedraw As Boolean = False)
-  If FullRedraw = True Then UserControl.Cls
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, UserControl.BackColor)
+  If FullRedraw = True Then DrawClear m_Buffer, UserControl.BackColor
   If FullRedraw = True Then DrawBorder
   If FullRedraw = True Then DrawTitle
-  lStatus.Caption = m_Caption
-  lStatus.Move (UserControl.ScaleWidth - lStatus.Width) \ 2, (((UserControl.ScaleHeight - lStatus.Height) \ 2) + (Screen.TwipsPerPixelY * 6))
+  With lStatus
+    'Without a full redraw the old text is still on the bitmap: erase it first.
+    If (FullRedraw = False And .Width > 0) Then DrawFill m_Buffer, .Left, .Top, ((.Left + .Width) - Screen.TwipsPerPixelX), ((.Top + .Height) - Screen.TwipsPerPixelY), UserControl.BackColor
+    DrawLabelCaption lStatus, m_Caption
+    .Left = (UserControl.ScaleWidth - .Width) \ 2
+    .Top = (((UserControl.ScaleHeight - .Height) \ 2) + (Screen.TwipsPerPixelY * 6))
+  End With
+  DrawLabel m_Buffer, lStatus, True
+  DrawPresent m_Buffer
 End Sub
 
 Private Sub DrawBorder()
@@ -116,16 +107,13 @@ Private Sub DrawBorder()
   With WindowRect
     cX = .Left
     cY = (.Top + (Screen.TwipsPerPixelY * 10))
-    UserControl.Line (cX, cY)-((.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY)), COLOR_OUTLINE, B
-    UserControl.Line ((cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY))-((.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2))), COLOR_OUTLINE, B
+    DrawFrame m_Buffer, cX, cY, (.Right - Screen.TwipsPerPixelX), (.Bottom - Screen.TwipsPerPixelY), COLOR_OUTLINE
+    DrawFrame m_Buffer, (cX + Screen.TwipsPerPixelX), (cY + Screen.TwipsPerPixelY), (.Right - (Screen.TwipsPerPixelX * 2)), (.Bottom - (Screen.TwipsPerPixelY * 2)), COLOR_OUTLINE
   End With
 End Sub
 
 Private Sub DrawTitle()
-  UserControl.CurrentX = (Screen.TwipsPerPixelX * 10)
-  UserControl.CurrentY = Screen.TwipsPerPixelY
-  UserControl.ForeColor = COLOR_TEXT
-  UserControl.Print m_Title
+  DrawText m_Buffer, (Screen.TwipsPerPixelX * 10), Screen.TwipsPerPixelY, m_Title, UserControl.Font, COLOR_TEXT
 End Sub
 
 Private Sub SetCaption()
@@ -169,6 +157,10 @@ Private Sub SetWindowRect()
   End With
 End Sub
 
+Private Sub UserControl_Initialize()
+  DrawLabelInit lStatus, "Consolas", 21.75, True, &HE0E0E0, ""
+End Sub
+
 Private Sub UserControl_InitProperties()
   m_Title = "Title"
   m_Caption = "00:00:00"
@@ -181,9 +173,17 @@ Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
   SplitCaption
 End Sub
 
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh True
+End Sub
+
 Private Sub UserControl_Resize()
   SetWindowRect
   Refresh True
+End Sub
+
+Private Sub UserControl_Terminate()
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_WriteProperties(PropBag As PropertyBag)

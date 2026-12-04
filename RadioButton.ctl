@@ -1,6 +1,6 @@
 VERSION 5.00
 Begin VB.UserControl RadioButton 
-   AutoRedraw      =   -1  'True
+   AutoRedraw      =   0   'False
    ClientHeight    =   3600
    ClientLeft      =   0
    ClientTop       =   0
@@ -15,6 +15,8 @@ Attribute VB_Creatable = True
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 Option Explicit
+
+Implements IMouseClient
 
 Private Const PROPNAME_VALUE As String = "Value"
 Private Const PROPNAME_CAPTION As String = "Caption"
@@ -34,6 +36,8 @@ Dim m_Caption As String
 Dim m_Enabled As Boolean
 Dim m_AutoSize As Boolean
 
+Dim m_Buffer As DRAW_BUFFER 'Everything is drawn on this memory bitmap (modDraw) and then copied to the window.
+
 Dim ButtonRect As RECT
 Dim TextPos As RECT
 Dim CirclePos As Circle_Pos
@@ -46,6 +50,7 @@ Dim m_MouseIsDown As Boolean
 Dim m_KeyIsDown As Boolean
 Dim m_PreviewSelect As Boolean
 Dim m_HasFocus As Boolean
+Dim m_MouseModule As Boolean 'modMouse handles the mouse (False in the IDE: the UserControl_Mouse* code below does).
 
 Dim DontChangeVal As Boolean
 
@@ -104,15 +109,17 @@ Public Property Let AutoSize(New_AutoSize As Boolean)
 End Property
 
 Public Sub Refresh()
-  UserControl.Line (0, 0)-(UserControl.ScaleWidth, UserControl.ScaleHeight), COLOR_BACKGROUND, BF
   SetTextPosition
+  Call DrawEnsure(m_Buffer, UserControl.hWnd, UserControl.ScaleWidth, UserControl.ScaleHeight, COLOR_BACKGROUND)
+  DrawClear m_Buffer, COLOR_BACKGROUND
   DrawButton
   DrawText
   If m_HasFocus Then DrawFocusBorder
+  DrawPresent m_Buffer
 End Sub
 
 Private Sub DrawFocusBorder()
-  UserControl.Line (0, 0)-((UserControl.ScaleWidth - Screen.TwipsPerPixelX), (UserControl.ScaleHeight - Screen.TwipsPerPixelY)), COLOR_OUTLINE_LIGHT, B
+  DrawFrame m_Buffer, 0, 0, (UserControl.ScaleWidth - Screen.TwipsPerPixelX), (UserControl.ScaleHeight - Screen.TwipsPerPixelY), COLOR_OUTLINE_LIGHT
 End Sub
 
 Private Function GetButtonBackColor() As Long
@@ -147,30 +154,21 @@ Private Sub DrawButton()
   Dim r As Long
   With CirclePos
     If .Radius = 0 Then Exit Sub
-    UserControl.FillColor = GetButtonBackColor()
-    UserControl.FillStyle = 0
-    UserControl.Circle (.X, .Y), .Radius
-    UserControl.FillStyle = 1
+    'The outlines of the filled circles have the text color: VB's Circle drew them with the control's
+    'ForeColor, which the text drawing had set.
+    DrawCircle m_Buffer, .X, .Y, .Radius, GetTextColor(), True, GetButtonBackColor()
     r = (.Radius - Screen.TwipsPerPixelX)
-    UserControl.Circle (.X, .Y), r, COLOR_OUTLINE_LIGHT
-    UserControl.Circle (.X, .Y), (r - Screen.TwipsPerPixelX), COLOR_OUTLINE_LIGHT
+    DrawCircle m_Buffer, .X, .Y, r, COLOR_OUTLINE_LIGHT
+    DrawCircle m_Buffer, .X, .Y, (r - Screen.TwipsPerPixelX), COLOR_OUTLINE_LIGHT
     If (m_Value = True Or m_PreviewSelect = True) Then
       r = (.Radius - (Screen.TwipsPerPixelX * 4))
-      UserControl.FillColor = GetButtonDotColor
-      UserControl.FillStyle = 0
-      UserControl.Circle (.X, .Y), r
-      UserControl.FillStyle = 1
+      DrawCircle m_Buffer, .X, .Y, r, GetTextColor(), True, GetButtonDotColor
     End If
   End With
 End Sub
 
 Private Sub DrawText()
-  With TextPos
-    UserControl.CurrentX = .Left
-    UserControl.CurrentY = .Top
-  End With
-  UserControl.ForeColor = GetTextColor()
-  UserControl.Print m_Caption
+  modDraw.DrawText m_Buffer, TextPos.Left, TextPos.Top, m_Caption, UserControl.Font, GetTextColor()
 End Sub
 
 Private Sub SetButtonRect()
@@ -333,7 +331,56 @@ Private Sub UserControl_LostFocus()
   Refresh
 End Sub
 
+'--- Mouse through modMouse ---
+
+Private Sub IMouseClient_MouseEnter()
+  If m_Enabled = False Then Exit Sub
+  m_Hovering = True
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseExit()
+  If m_Hovering = False Then Exit Sub
+  m_Hovering = False
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseMove(ByVal X As Long, ByVal Y As Long)
+End Sub
+
+Private Sub IMouseClient_MouseDown(ByVal MouseButton As MouseClientButton, ByVal X As Long, ByVal Y As Long)
+  If m_Enabled = False Then Exit Sub
+  If (MouseButton <> mcbLeft Or m_MouseIsDown = True) Then Exit Sub
+  m_MouseIsDown = True
+  m_IsPressed = True
+  If m_Value = False Then m_PreviewSelect = True
+  Refresh
+End Sub
+
+Private Sub IMouseClient_MouseUp(ByVal MouseButton As MouseClientButton, ByVal X As Long, ByVal Y As Long)
+  If (MouseButton <> mcbLeft Or m_MouseIsDown = False) Then Exit Sub
+  m_MouseIsDown = False
+  m_IsPressed = False
+  m_PreviewSelect = False
+  Refresh
+End Sub
+
+Private Sub IMouseClient_Click()
+  If m_Enabled = False Then Exit Sub
+  DoTheClick
+  Refresh
+End Sub
+
+Private Sub RegisterMouse()
+  If m_MouseModule = True Then Exit Sub
+  If UserControl.Ambient.UserMode = False Then Exit Sub
+  m_MouseModule = MouseRegister(UserControl.hWnd, Me)
+End Sub
+
+'--- Own mouse handling, used when modMouse is not available (IDE) ---
+
 Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   If (Button = vbLeftButton And m_MouseIsDown = False) Then
     m_MouseIsDown = True
@@ -344,6 +391,7 @@ Private Sub UserControl_MouseDown(Button As Integer, Shift As Integer, X As Sing
 End Sub
 
 Private Sub UserControl_MouseMove(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   If m_Enabled = False Then Exit Sub
   StartHover
   If m_IsCapturing = False Then Exit Sub
@@ -351,6 +399,7 @@ Private Sub UserControl_MouseMove(Button As Integer, Shift As Integer, X As Sing
 End Sub
 
 Private Sub UserControl_MouseUp(Button As Integer, Shift As Integer, X As Single, Y As Single)
+  If m_MouseModule = True Then Exit Sub
   Dim HadCapture As Boolean
   If m_Enabled = False Then Exit Sub
   If (Button = vbLeftButton And m_MouseIsDown = True) Then
@@ -373,6 +422,16 @@ Private Sub UserControl_ReadProperties(PropBag As PropertyBag)
   m_Enabled = PropBag.ReadProperty(PROPNAME_ENABLED, True)
   m_AutoSize = PropBag.ReadProperty(PROPNAME_AUTOSIZE, False)
   Refresh
+  RegisterMouse
+End Sub
+
+Private Sub UserControl_Paint()
+  If DrawIsCurrent(m_Buffer, UserControl.ScaleWidth, UserControl.ScaleHeight) = True Then DrawPresent m_Buffer Else Refresh
+End Sub
+
+Private Sub UserControl_Terminate()
+  If m_MouseModule = True Then MouseUnregister UserControl.hWnd
+  DrawFree m_Buffer
 End Sub
 
 Private Sub UserControl_Resize()
