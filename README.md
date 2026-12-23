@@ -1,4 +1,4 @@
-# ShutdownTimer v2 (1.1.0)
+# ShutdownTimer v2 (1.1.1)
 
 A simple, lightweight, and **100% portable** shutdown timer for Windows.  
 Schedule your PC to shut down, restart, hibernate, or log out after a custom delay.
@@ -67,6 +67,11 @@ Schedule your PC to shut down, restart, hibernate, or log out after a custom del
 ---
 
 ## Recent changes
+
+(1.1.1):
+- Restart or shut down with "Install pending Windows updates" now gives Windows the right reason (operating system: upgrade, 0x20003). The minor code was missing, so the event log showed 0x20000.
+- Hibernate passes its three parameters to Windows as the function expects. The third one (wake-up events disabled) was passed as a pointer, so its value depended on where that pointer happened to be.
+- Common controls are set up the same way as in the other PowerTools: the constants are hexadecimal as intended, the standard Windows control classes are left out, and comctl32.dll stays loaded until the program has ended. Nothing visible changes.
 
 (1.1.0):
 - All controls now draw with the Windows GDI on an off-screen bitmap instead of VB's drawing methods. The window looks the same.

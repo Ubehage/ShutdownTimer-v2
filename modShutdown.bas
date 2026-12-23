@@ -60,7 +60,7 @@ Private Declare Function AdjustTokenPrivileges Lib "advapi32" (ByVal TokenHandle
 
 Private Declare Function ExitWindowsEx Lib "user32" (ByVal dwOptions As Long, ByVal dwReserved As Long) As Long
 Private Declare Function SetSystemPowerState Lib "kernel32" (ByVal fSuspend As Long, ByVal fForce As Long) As Long
-Private Declare Function SetSuspendState Lib "PowrProf" (ByVal bHibernate As Long, ByVal bForce As Long, bWakeUpEventsDisabled) As Long
+Private Declare Function SetSuspendState Lib "PowrProf" (ByVal bHibernate As Long, ByVal bForce As Long, ByVal bWakeUpEventsDisabled As Long) As Long
 
 Private Declare Function IsPwrSuspendAllowed Lib "powrprof.dll" () As Long
 Private Declare Function IsPwrHibernateAllowed Lib "powrprof.dll" () As Long
@@ -72,7 +72,7 @@ Public Sub ShutDownNow()
   Call EnableShutdownPrivileges
   m = GetShutdownMethod(o_Method)
   If m = EWX_HIBERNATE Then
-    Call SetSuspendState(True, 0, True)
+    Call SetSuspendState(1&, 0&, 1&)
     Exit Sub
   End If
   If o_InstallUpdates = True Then
@@ -106,7 +106,7 @@ Private Sub InstallAndShutdown(ShutdownMethod As Long)
     m = m Or SHUTDOWN_RESTART
   End If
   If o_ForceExit Then m = m Or SHUTDOWN_FORCE_SELF Or SHUTDOWN_FORCE_OTHERS
-  Call InitiateShutdown(0&, 0&, 0&, m, SHTDN_REASON_MAJOR_OPERATINGSYSTEM Or SHTDN_REASON_MAJOR_OPERATINGSYSTEM)
+  Call InitiateShutdown(0&, 0&, 0&, m, SHTDN_REASON_MAJOR_OPERATINGSYSTEM Or SHTDN_REASON_MINOR_UPGRADE)
 End Sub
 
 Private Function EnableShutdownPrivileges() As Boolean

@@ -73,8 +73,14 @@ Global IsRunningInIDE As Boolean
 
 Global UnloadedByCode As Boolean
 
+Private Declare Function LoadLibrary Lib "kernel32" Alias "LoadLibraryA" (ByVal lpLibFileName As String) As Long
+
 Sub Main()
-  InitCommonControls
+  'Common controls, the standard for every tool (VB6.md): VB6 frees the DLLs of its Declare statements when
+  'the program ends, so comctl32 is loaded once more here and never freed. ccStandard_Classes stays out: with
+  'a comctl32 6 manifest it makes the program crash on close (0xC000041D, measured 2026-12-23).
+  Call LoadLibrary("comctl32.dll")
+  Call InitCommonControls(ccAll_Classes And Not ccStandard_Classes)
   IsRunningInIDE = IsInIDE()
   If App.PrevInstance = True Then
     MsgBox "Error:" & vbCrLf & "Another instance of this app is already running!", vbOKOnly Or vbInformation, APP_NAME
